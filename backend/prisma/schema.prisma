@@ -1,0 +1,244 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ──────────────────────────────────────
+// USER & AUTH
+// ──────────────────────────────────────
+
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  passwordHash  String
+  role          String   @default("PLAYER") // PLAYER, SCOUT, ADMIN
+  isVerified    Boolean  @default(false)
+  isActive      Boolean  @default(true)
+
+  guardianEmail   String?
+  guardianConsent Boolean @default(false)
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  lastLoginAt   DateTime?
+
+  playerProfile PlayerProfile?
+  scoutProfile  ScoutProfile?
+  notifications Notification[]
+  refreshTokens RefreshToken[]
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([token])
+  @@index([userId])
+}
+
+// ──────────────────────────────────────
+// PLAYER
+// ──────────────────────────────────────
+
+model PlayerProfile {
+  id              String   @id @default(uuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  fullName        String
+  dateOfBirth     DateTime
+  nationality     String
+  city            String
+
+  height          Int?
+  weight          Int?
+
+  preferredFoot   String   // LEFT, RIGHT, BOTH
+  primaryPosition String   // GK, CB, LB, RB, CDM, CM, CAM, LW, RW, ST, CF
+  secondaryPosition String?
+  currentClub     String?
+  yearsExperience Int?
+  bio             String?
+
+  photoUrl        String?
+
+  latestTalentScore  Float?   @default(0)
+  profileCompletion  Int      @default(0)
+  totalProfileViews  Int      @default(0)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  videos          Video[]
+  analyses        Analysis[]
+  shortlistEntries ShortlistPlayer[]
+  profileViews    ProfileView[] @relation("PlayerViews")
+}
+
+// ──────────────────────────────────────
+// SCOUT
+// ──────────────────────────────────────
+
+model ScoutProfile {
+  id            String   @id @default(uuid())
+  userId        String   @unique
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  fullName      String
+  organization  String?
+  title         String?
+  country       String
+  phone         String?
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  shortlists    Shortlist[]
+  savedSearches SavedSearch[]
+  profileViews  ProfileView[] @relation("ScoutViews")
+}
+
+// ──────────────────────────────────────
+// VIDEO
+// ──────────────────────────────────────
+
+model Video {
+  id            String   @id @default(uuid())
+  playerId      String
+  player        PlayerProfile @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  fileName      String
+  filePath      String?
+  fileSize      Int      @default(0)
+  mimeType      String   @default("video/mp4")
+
+  durationSeconds Int    @default(0)
+
+  matchDate     DateTime
+  jerseyNumber  Int
+  opponent      String?
+  competition   String?
+  matchHalf     String   @default("FULL") // FIRST, SECOND, FULL
+
+  status        String   @default("UPLOADING") // UPLOADING, UPLOADED, QUEUED, PROCESSING, ANALYZED, FAILED
+  errorMessage  String?
+  retryCount    Int      @default(0)
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  analysis      Analysis?
+}
+
+// ──────────────────────────────────────
+// ANALYSIS
+// ──────────────────────────────────────
+
+model Analysis {
+  id            String   @id @default(uuid())
+  videoId       String   @unique
+  video         Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  playerId      String
+  player        PlayerProfile @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  status        String   @default("PENDING") // PENDING, PROCESSING, COMPLETED, FAILED
+  errorMessage  String?
+
+  analysisVersion String @default("1.0.0")
+  framesProcessed Int    @default(0)
+  processingTimeSeconds Int?
+
+  metrics       String?  // JSON string
+  talentScore   Float?
+  subScores     String?  // JSON string
+  highlightClips String? // JSON string
+  heatmapUrl    String?
+  events        String?  // JSON string
+
+  startedAt     DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// ──────────────────────────────────────
+// SCOUT FEATURES
+// ──────────────────────────────────────
+
+model Shortlist {
+  id        String   @id @default(uuid())
+  scoutId   String
+  scout     ScoutProfile @relation(fields: [scoutId], references: [id], onDelete: Cascade)
+
+  name      String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  players   ShortlistPlayer[]
+}
+
+model ShortlistPlayer {
+  id          String   @id @default(uuid())
+  shortlistId String
+  shortlist   Shortlist @relation(fields: [shortlistId], references: [id], onDelete: Cascade)
+  playerId    String
+  player      PlayerProfile @relation(fields: [playerId], references: [id])
+
+  notes       String?
+
+  addedAt     DateTime @default(now())
+
+  @@unique([shortlistId, playerId])
+}
+
+model SavedSearch {
+  id          String   @id @default(uuid())
+  scoutId     String
+  scout       ScoutProfile @relation(fields: [scoutId], references: [id], onDelete: Cascade)
+
+  name        String
+  filters     String   // JSON string
+  emailDigest Boolean  @default(false)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model ProfileView {
+  id        String   @id @default(uuid())
+  playerId  String
+  player    PlayerProfile @relation("PlayerViews", fields: [playerId], references: [id], onDelete: Cascade)
+  scoutId   String
+  scout     ScoutProfile  @relation("ScoutViews", fields: [scoutId], references: [id], onDelete: Cascade)
+
+  viewedAt  DateTime @default(now())
+}
+
+// ──────────────────────────────────────
+// NOTIFICATIONS
+// ──────────────────────────────────────
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type      String   // ANALYSIS_COMPLETE, ANALYSIS_FAILED, PROFILE_VIEWED, SHORTLISTED, NEW_MATCHES, SYSTEM
+  title     String
+  message   String
+  data      String?  // JSON string
+
+  isRead    Boolean  @default(false)
+  readAt    DateTime?
+
+  createdAt DateTime @default(now())
+}
